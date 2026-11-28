@@ -11,3 +11,4 @@ mediapipe
 mujoco
 edge-tts
 Pillow
+faster-whisper
