@@ -76,6 +76,21 @@
       </form>
       <p class="pie-chat" id="pie-chat">Ottoman acompaña con una conversación. No es un profesional de la salud y no da consejo médico.</p>
     </div>
+    <!-- Evaluación: situaciones para probar, notas de cierre y exportación (feedback.js) -->
+    <div class="panel evaluacion" id="panel-evaluacion">
+      <div class="titulo-panel"><h2>Tu evaluación</h2><span class="pastilla" id="fb-contador">0 respuestas comentadas</span></div>
+      <p class="apagado">Debajo de cada respuesta de Ottoman está el botón <strong>Opinar</strong>: contanos qué te pareció y cómo lo dirías vos.</p>
+      <details class="situaciones" id="fb-situaciones">
+        <summary>Situaciones para probar <span class="apagado" id="fb-situaciones-cuenta"></span></summary>
+        <p class="apagado">Ideas para poner a prueba a Ottoman. Tocá el ejemplo para escribirlo en el chat; marcá la casilla cuando la hayas probado.</p>
+        <ul id="fb-situaciones-lista"></ul>
+      </details>
+      <div class="fila">
+        <button class="boton primario" id="btn-terminar">Terminar y dejar notas</button>
+        <button class="boton" id="btn-exportar">Exportar mis comentarios</button>
+      </div>
+      <p class="fb-aviso" id="fb-exportado" hidden></p>
+    </div>
   </section>
 
   <!-- ============ Columna lectura ============ -->
@@ -157,7 +172,27 @@
   </div>
 </dialog>
 
+<!-- ============ Notas al cerrar la sesión ============ -->
+<dialog id="dlg-notas">
+  <div id="form-notas">
+    <div class="dlg-cabecera">
+      <h2>Antes de terminar</h2>
+      <button type="button" class="boton suave" id="notas-cerrar">Volver</button>
+    </div>
+    <p class="apagado">Unas pocas preguntas sobre la charla en general. Contestá las que quieras, con tus palabras. Podés escribir o tocar <strong>Dictar</strong> y hablar.</p>
+    <label class="fb-campo">Tu nombre
+      <input type="text" id="notas-nombre" maxlength="80" placeholder="Así aparece en el archivo que se exporta">
+    </label>
+    <div id="notas-preguntas"></div>
+    <div class="fila fin">
+      <button type="button" class="boton" id="notas-guardar">Guardar notas</button>
+      <button type="button" class="boton primario" id="notas-guardar-exportar">Guardar y exportar</button>
+    </div>
+  </div>
+</dialog>
+
 <script src="/web/ojos.js"></script>
 <script src="/web/app.js"></script>
+<script src="/web/feedback.js"></script>
 </body>
 </html>

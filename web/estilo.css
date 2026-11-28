@@ -232,3 +232,60 @@ dialog::backdrop { background: rgba(3, 6, 14, .72); }
 .casilla { display: inline-flex; gap: 7px; align-items: center; color: var(--apagado); cursor: pointer; }
 .casilla input { accent-color: var(--acento); margin: 0; }
 #aviso-persona { display: grid; gap: 8px; }
+
+/* ---------- Feedback: opinar sobre cada respuesta ---------- */
+.fb-barra { align-self: flex-start; max-width: 86%; margin-top: -6px; display: grid; gap: 6px; }
+.fb-barra.abierta { align-self: stretch; max-width: none; }
+.fb-boton { justify-self: start; background: none; border: 0; padding: 2px 4px; font-size: 12px; color: var(--apagado); border-radius: 6px; }
+.fb-boton:hover { color: var(--acento); }
+.fb-boton.guardada { color: var(--ok); }
+.fb-boton.guardada:hover { color: var(--acento); }
+.fb-form { background: var(--campo); border: 1px solid var(--borde); border-radius: 12px; padding: 11px 13px; display: grid; gap: 7px; }
+.fb-pregunta { font-size: 12.5px; font-weight: 600; margin-top: 3px; }
+.fb-pregunta .apagado { font-weight: 400; }
+.fb-opciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.fb-opcion { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 12.5px;
+             background: var(--panel-2); border: 1px solid var(--borde); cursor: pointer; user-select: none; }
+.fb-opcion:hover { border-color: var(--acento); }
+.fb-opcion.activa { border-color: var(--acento); color: var(--acento); font-weight: 600; background: color-mix(in srgb, var(--acento) 12%, var(--panel-2)); }
+.fb-opcion input { position: absolute; opacity: 0; pointer-events: none; }
+.fb-opcion:has(input:focus-visible) { outline: 2px solid var(--acento); outline-offset: 2px; }
+.fb-form textarea, .fb-form .fb-otro, #dlg-notas textarea, #dlg-notas input[type="text"] {
+  width: 100%; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--borde);
+  background: var(--panel); color: var(--texto); font: inherit; resize: vertical;
+}
+.fb-form textarea::placeholder, .fb-otro::placeholder, #dlg-notas input::placeholder, #dlg-notas textarea::placeholder { color: #66728f; }
+.fb-enlace { justify-self: start; background: none; border: 0; padding: 0; color: var(--acento); font-size: 12px; text-align: left; }
+.fb-enlace:hover { text-decoration: underline; }
+.fb-con-dictado { display: flex; gap: 6px; align-items: flex-start; }
+.fb-con-dictado textarea { flex: 1; min-width: 0; }
+.fb-dictar { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; padding: 7px 11px; }
+.fb-dictar.grabando { background: var(--mal); border-color: var(--mal); color: #2a0606; animation: pulso 1.1s ease-in-out infinite; }
+.fb-estado { font-size: 12px; color: var(--apagado); min-height: 0; }
+.fb-estado:empty { display: none; }
+
+/* ---------- Feedback: panel de evaluación ---------- */
+.evaluacion { display: grid; gap: 9px; }
+.evaluacion .titulo-panel { margin-bottom: 0; }
+.evaluacion > p { font-size: 12.5px; }
+.situaciones summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 3px 0; }
+.situaciones summary:hover { color: var(--acento); }
+.situaciones > p { font-size: 12px; margin: 4px 0 8px; }
+.situaciones ul { list-style: none; margin: 0; padding: 0 4px 0 0; display: grid; gap: 7px; max-height: 26vh; overflow-y: auto; }
+.panel.crecer.chat { min-height: 360px; }   /* la evaluación no puede aplastar el chat */
+.situaciones li { display: grid; gap: 1px; }
+.situaciones .casilla { color: var(--texto); font-size: 13px; }
+.situaciones .casilla:has(input:checked) span { color: var(--apagado); text-decoration: line-through; }
+.fb-ejemplo { margin-left: 24px; color: var(--apagado); font-style: italic; }
+.fb-ejemplo:hover { color: var(--acento); }
+.fb-aviso { font-size: 12.5px; padding: 8px 11px; border-radius: 9px; display: grid; gap: 3px; border: 1px solid var(--borde); }
+.fb-aviso.ok { border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 9%, transparent); }
+.fb-aviso.mal { border-color: color-mix(in srgb, var(--mal) 55%, transparent); color: var(--mal); }
+.fb-archivo { overflow-wrap: anywhere; }
+
+/* ---------- Feedback: notas al cerrar ---------- */
+#dlg-notas { width: min(640px, 94vw); }
+#notas-preguntas { display: grid; gap: 12px; margin: 14px 0; }
+.fb-campo { display: grid; gap: 5px; font-size: 13px; margin-top: 12px; }
+#notas-preguntas .fb-campo { margin-top: 0; }
+.fila.fin { justify-content: flex-end; }
