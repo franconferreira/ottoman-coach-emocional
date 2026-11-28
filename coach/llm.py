@@ -459,7 +459,9 @@ class CoachLLM:
         vivos = [n for n in orden if self._caidos.get(n, 0) < ahora] or orden
         ultimo: Exception | None = None
         inicio = time.time()
-        for n in vivos:
+        pendientes = list(vivos)
+        while pendientes:
+            n = pendientes.pop(0)
             if time.time() - inicio > 20:      # no hacer esperar a la persona más que esto
                 break
             try:
@@ -475,6 +477,11 @@ class CoachLLM:
                 self._caidos[n] = time.time() + (3600 if sin_cuota else 300)
                 if isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout):
                     break   # sin internet no tiene sentido probar otro modelo
+                # Si falló un modelo "flash" (saturado o lento), lo más probable es que los otros flash
+                # también lo estén: antes de seguir con ellos se prueban los "lite", que casi siempre
+                # responden. Así la persona recibe una respuesta de Gemini en vez de una frase fija.
+                if "lite" not in n:
+                    pendientes = [m for m in pendientes if "lite" in m] + [m for m in pendientes if "lite" not in m]
         raise ultimo or RuntimeError("no hay modelos disponibles")
 
     # ---------------------------------------------------------------- el turno (un solo pedido)

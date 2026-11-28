@@ -35,7 +35,7 @@ except Exception as e:  # sin 3D el resto del dashboard sigue funcionando
     cuerpo, error_cuerpo = None, f"{type(e).__name__}: {e}"
 
 sesion = {"historial": [], "emociones": []}
-app.include_router(feedback.crear_router(llm))   # opiniones, notas de cierre, exportación y dictado
+app.include_router(feedback.crear_router(llm, transcriptor))   # opiniones, notas de cierre, exportación y dictado
 
 
 def _fiabilidad(modalidad: str) -> float:

@@ -422,9 +422,17 @@ INSTRUCCION_DICTADO = ("Transcribí textualmente lo que dice la persona en el au
                        "Devolvé solo la transcripción, sin comentarios. Si no hay voz, devolvé una cadena vacía.")
 
 
-def transcribir(llm, wav: bytes) -> str:
+def transcribir(llm, wav: bytes, transcriptor=None) -> str:
     """Solo pasa la voz a texto (para dictar comentarios): no analiza ni genera respuesta.
-    Hoy usa Gemini (un pedido). Cuando exista la transcripción local, conviene usarla acá."""
+    Primero con la transcripción local (no gasta cuota); si no está lista o falla, con Gemini."""
+    if transcriptor is not None and transcriptor.listo:
+        from .voz import leer_wav
+        try:
+            texto = transcriptor.transcribir(leer_wav(wav))
+        except Exception:
+            texto = None
+        if texto is not None:
+            return texto.strip()
     if not llm.disponible:
         raise SinDictado("Sin conexión con Gemini no puedo pasar la voz a texto. Escribilo, por favor.")
     partes = [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}},
@@ -435,7 +443,7 @@ def transcribir(llm, wav: bytes) -> str:
 
 
 # ------------------------------------------------------------------ rutas
-def crear_router(llm) -> APIRouter:
+def crear_router(llm, transcriptor=None) -> APIRouter:
     sesion = Sesion()
     router = APIRouter()
 
@@ -479,7 +487,7 @@ def crear_router(llm) -> APIRouter:
         if len(wav) < 8000:
             raise HTTPException(400, "Fue muy cortito. Probá de nuevo.")
         try:
-            texto = await asyncio.to_thread(transcribir, llm, wav)
+            texto = await asyncio.to_thread(transcribir, llm, wav, transcriptor)
         except Exception as e:
             raise HTTPException(503, str(e) if isinstance(e, SinDictado) else
                                 f"No pude pasar la voz a texto ({llm._resumir(e)}). Escribilo, por favor.")
