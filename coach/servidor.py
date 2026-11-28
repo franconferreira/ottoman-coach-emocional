@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 RAIZ = Path(__file__).resolve().parent.parent
 load_dotenv(RAIZ / ".env")
 
-from . import entrenamiento, reglas, tts  # noqa: E402
+from . import entrenamiento, feedback, reglas, tts  # noqa: E402
 from .cara import AnalizadorCara  # noqa: E402
 from .cuerpo import GESTOS, AnimadorCuerpo, gesto_permitido  # noqa: E402
 from .emociones import EMOCIONES, NEGATIVAS, NOMBRES, PESOS, dominante, fusionar, normalizar  # noqa: E402
@@ -35,6 +35,7 @@ except Exception as e:  # sin 3D el resto del dashboard sigue funcionando
     cuerpo, error_cuerpo = None, f"{type(e).__name__}: {e}"
 
 sesion = {"historial": [], "emociones": []}
+app.include_router(feedback.crear_router(llm))   # opiniones, notas de cierre, exportación y dictado
 
 
 def _fiabilidad(modalidad: str) -> float:
@@ -377,7 +378,7 @@ def inicio():
     """Sirve la página con la versión de cada archivo en su dirección, para que el navegador
     nunca use una copia vieja guardada en caché después de un cambio."""
     html = (RAIZ / "web" / "index.html").read_text(encoding="utf-8")
-    for archivo in ("estilo.css", "ojos.js", "app.js"):
+    for archivo in ("estilo.css", "ojos.js", "app.js", "feedback.js"):
         version = int((RAIZ / "web" / archivo).stat().st_mtime)
         html = html.replace(f"/web/{archivo}", f"/web/{archivo}?v={version}")
     return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})

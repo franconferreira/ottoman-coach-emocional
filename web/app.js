@@ -135,6 +135,7 @@ function terminarGrabacion() {
     if (dur < 0.7) { avisar("Fue muy cortito. Tocá el micrófono, hablá y volvé a tocarlo para enviar."); volverAReposo(); return null; }
     enviarTurno({ wav, dur });
   }
+  if (st.destinoGrabacion === "dictado") window.Feedback?.alTerminarDictado({ wav, dur });
   return { wav, dur };
 }
 
@@ -261,7 +262,8 @@ async function enviarTurno({ texto, wav, dur }) {
     if (!r.entendido) { propio.remove(); avisar(r.aviso); volverAReposo(); return; }
     propio.classList.remove("pensando"); propio.textContent = r.usuario;
     pintarVeredicto(r); pintarDecision(r);
-    mensaje("robot", r.respuesta, `${r.decision.nombre} · ${r.origen_respuesta}`);
+    const msjRobot = mensaje("robot", r.respuesta, `${r.decision.nombre} · ${r.origen_respuesta}`);
+    window.Feedback?.alResponder(msjRobot, r, !!wav);   // botón para opinar sobre esta respuesta
     $("origen-llm").textContent = r.origen_respuesta;
     avisarCuota(r);
     st.actitudOjos = r.decision.ojos; st.opcionesOjos = { cuidado: r.decision.actitud === "CUIDADO", expresividad: r.decision.expresividad };
@@ -355,6 +357,7 @@ function decir(r) {
       } catch (e) { /* sin efectos: suena la voz tal como viene */ }
       a.onplay = () => alEmpezarAHablar(r, isFinite(a.duration) && a.duration > 0 ? a.duration : estimada);
       a.onended = fin; a.onerror = () => decirConNavegador(r, fin);
+      a.onpause = fin;   // si se corta la voz (dictar, conversación nueva), el turno igual termina
       a.play().catch(() => decirConNavegador(r, fin));
     } else decirConNavegador(r, fin);
   });
