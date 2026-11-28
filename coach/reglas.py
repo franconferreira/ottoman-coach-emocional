@@ -131,6 +131,18 @@ MENSAJE_CUIDADO = (
 )
 
 
+FRASE_LIMITE_MEDICO = ("Mirá, eso te lo tiene que decir un médico o un psicólogo; ahí no me meto porque te puedo "
+                       "embarrar.")
+
+
+def asegurar_limite_medico(frases: list[dict]) -> list[dict]:
+    """M1 no depende de que el modelo lo haya cumplido: si la respuesta elegida no deriva a un
+    profesional, se le antepone una frase fija que sí lo hace."""
+    if re.search(r"medic|psicolog|profesional|doctor", _plano(" ".join(f["texto"] for f in frases))):
+        return frases
+    return [{"texto": FRASE_LIMITE_MEDICO, "gesto": "limite"}] + frases
+
+
 def decidir(veredicto: dict, texto: str, senales_llm: dict | None = None,
             historial_emociones: list[str] | None = None) -> dict:
     """Aplica las reglas y devuelve la actitud, la expresividad y la traza de la decisión."""

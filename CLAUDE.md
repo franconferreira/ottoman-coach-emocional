@@ -31,7 +31,8 @@ Un turno: la persona habla o escribe → **percepción** → **veredicto** → *
 | `coach/servidor.py` | FastAPI. Une todo; `POST /api/turno` es el ciclo completo. Estado global de una sola sesión (un usuario a la vez). |
 | `coach/cara.py` | MediaPipe Face Landmarker (52 blendshapes) + reglas base + modelo personal. También la "firma" facial para reconocer a la persona. |
 | `coach/voz.py` | Rasgos de la voz (tono, ritmo, pausas, timbre en 20 bandas mel; sin volumen absoluto) + modelo personal. |
-| `coach/llm.py` | Gemini: `analizar()` transcribe y clasifica las palabras; `responder()` redacta dentro de la actitud y marca un gesto por frase. Cadena de modelos con respaldo, contador de pedidos y respaldo local sin internet. |
+| `coach/llm.py` | Gemini, **un pedido por turno**: `conversar()` clasifica las palabras y redacta una respuesta por cada actitud candidata (con un gesto por frase); las reglas eligen después cuál se dice. Streaming (detecta un modelo trabado a los 10 s), cadena de modelos con respaldo, contador de pedidos (`mensajes_restantes()`) y respaldo local sin internet. |
+| `coach/transcripcion.py` | Transcripción local de la voz con faster-whisper (`small`; GPU si anda, si no CPU int8). El modelo se baja una vez a `modelos/whisper/`. Si falla, el audio va a Gemini en el mismo pedido. |
 | `coach/emociones.py` | Cinco emociones (ALEGRIA, TRISTEZA, ENOJO, ANSIEDAD, NEUTRO) y la fusión: texto 50%, cara 30%, voz 20%, cada señal multiplicada por el acierto de su modelo. |
 | `coach/reglas.py` | Sistema de reglas R1–R8 + modificadores M1–M3 que eligen la actitud: CALMA, CALIDA, ALEGRE, SERIA, CURIOSA, CUIDADO. Define voz, ojos y léxico de cada una. |
 | `coach/cuerpo.py` | Animación cinemática del G1 en MuJoCo: gestos de cuerpo entero por frase, ojos 3D en la cabeza, cámara movible, fondo "atardecer". |
@@ -65,6 +66,11 @@ Datos: `datos/perfiles.json` y `datos/perfiles/<id>/` (muestras numéricas, nunc
 **Gemini**
 - Capa gratuita: unos 20 pedidos por día por modelo "flash"; la cuota se reinicia a la medianoche del Pacífico.
 - No se hacen pedidos de prueba al arrancar. Antes de un cambio que gaste pedidos en pruebas, avisar.
+- Un pedido por turno: análisis + cinco respuestas candidatas (CALMA, CALIDA, ALEGRE, SERIA, CURIOSA). CUIDADO no se
+  pide: es el mensaje fijo de R1. M1 se asegura después con una frase fija si la respuesta elegida no deriva.
+- No usar `propertyOrdering` en el esquema de respuesta: con objetos anidados Gemini se colgaba.
+- El dashboard muestra "Te quedan ~N mensajes hoy" (verde, ámbar con 10 o menos, rojo con 3 o menos) y avisa en
+  el chat cuando Ottoman pasa al respaldo local y cuando vuelve Gemini.
 
 ## Convenciones
 

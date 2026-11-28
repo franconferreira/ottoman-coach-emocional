@@ -1,8 +1,10 @@
 """Coach conversacional sobre Gemini, con respaldo local sin internet.
 
-Dos llamadas por turno:
-  1. analizar(): transcribe el audio (si hay) y lee la emoción de las PALABRAS.
-  2. responder(): redacta la respuesta dentro de la actitud que decidieron las reglas.
+Un solo pedido por turno (la capa gratuita da unos 20 por día y por modelo):
+  conversar() lee la emoción de las PALABRAS (y transcribe el audio si no se pudo hacer en
+  la PC) y, en el mismo JSON, redacta una respuesta por cada actitud candidata.
+Después las reglas (reglas.py) eligen la actitud con el veredicto completo y se dice la
+respuesta de esa actitud: la decisión sigue siendo de las reglas, no del modelo.
 Si no hay clave, no hay internet o la API falla, se usa un respaldo local (léxico de
 emociones + respuestas predefinidas por actitud) para que la demo nunca se caiga.
 """
@@ -20,7 +22,8 @@ import unicodedata
 
 import requests
 
-from .emociones import EMOCIONES, NOMBRES, normalizar
+from .emociones import EMOCIONES, normalizar
+from .reglas import ACTITUDES
 
 API = "https://generativelanguage.googleapis.com/v1beta"
 ARCHIVO_USO = Path(__file__).resolve().parent.parent / "datos" / "uso_gemini.json"
@@ -58,6 +61,17 @@ def uso_de_hoy() -> dict:
     except Exception:
         pass
     return {"dia": _dia_de_cuota(), "modelos": {}}
+
+
+def mensajes_restantes(candidatos: list[str]) -> int | None:
+    """Cuántos turnos quedan hoy, aproximado: cada turno es un pedido, y cada modelo de la cadena
+    admite unos LIMITE_DIARIO_FLASH pedidos (a los "lite" se los cuenta igual, por prudencia).
+    None si todavía no se sabe qué modelos hay."""
+    if not candidatos:
+        return None
+    modelos = uso_de_hoy()["modelos"]
+    return sum(0 if modelos.get(m, {}).get("agotado") else max(0, LIMITE_DIARIO_FLASH - modelos.get(m, {}).get("pedidos", 0))
+               for m in candidatos)
 
 REGLAS_FIJAS = (
     "Sos Ottoman (te dicen Otto), un robot humanoide. Hablás con una persona a la que le cuesta contarle a otra "
@@ -108,26 +122,21 @@ REGLAS_FIJAS = (
     "querés contarme cómo venís durmiendo, para charlar estoy.'"
 )
 
-ESQUEMA_ANALISIS = {
-    "type": "OBJECT",
-    "properties": {
-        "transcripcion": {"type": "STRING"},
-        "alegria": {"type": "NUMBER"}, "tristeza": {"type": "NUMBER"}, "enojo": {"type": "NUMBER"},
-        "ansiedad": {"type": "NUMBER"}, "neutro": {"type": "NUMBER"},
-        "intensidad": {"type": "NUMBER"},
-        "trato": {"type": "STRING"}, "registro": {"type": "STRING"},
-        "riesgo": {"type": "BOOLEAN"}, "pide_consejo_medico": {"type": "BOOLEAN"},
-        "dice_estar_bien": {"type": "BOOLEAN"}, "tipo": {"type": "STRING", "enum": ["saludo", "charla", "desahogo", "pedido"]},
-    },
-    "required": ["transcripcion", "alegria", "tristeza", "enojo", "ansiedad", "neutro", "intensidad",
-                 "trato", "registro", "riesgo", "pide_consejo_medico", "dice_estar_bien", "tipo"],
+CAMPOS_ANALISIS = ["alegria", "tristeza", "enojo", "ansiedad", "neutro", "intensidad", "trato", "registro",
+                   "riesgo", "pide_consejo_medico", "dice_estar_bien", "tipo"]
+TIPOS_ANALISIS = {
+    "alegria": {"type": "NUMBER"}, "tristeza": {"type": "NUMBER"}, "enojo": {"type": "NUMBER"},
+    "ansiedad": {"type": "NUMBER"}, "neutro": {"type": "NUMBER"},
+    "intensidad": {"type": "NUMBER"},
+    "trato": {"type": "STRING"}, "registro": {"type": "STRING"},
+    "riesgo": {"type": "BOOLEAN"}, "pide_consejo_medico": {"type": "BOOLEAN"},
+    "dice_estar_bien": {"type": "BOOLEAN"}, "tipo": {"type": "STRING", "enum": ["saludo", "charla", "desahogo", "pedido"]},
 }
 
 INSTRUCCION_ANALISIS = (
-    "Analizá el mensaje de una persona que le habla a un robot de acompañamiento emocional. "
-    "Devolvé SOLO el JSON pedido.\n"
-    "- transcripcion: si hay audio, transcribilo textual en español (cadena vacía si no se entiende nada); "
-    "si el mensaje vino escrito, copialo tal cual.\n"
+    "PRIMERA PARTE, 'analisis': leé el ÚLTIMO mensaje de la persona.\n"
+    "- transcripcion (solo si el mensaje vino en audio): transcribilo textual en español; cadena vacía si no se "
+    "entiende nada. El robot se llama Ottoman y le dicen Otto: si suena un nombre parecido, escribí 'Otto'.\n"
     "- alegria, tristeza, enojo, ansiedad, neutro: qué tan presente está cada emoción EN LAS PALABRAS, de 0 a 1, "
     "sumando 1. 'ansiedad' incluye nervios, miedo, estrés y preocupación. Un saludo o una frase sin carga emocional "
     "es 'neutro'. Considerá ironía y expresiones argentinas.\n"
@@ -141,24 +150,42 @@ INSTRUCCION_ANALISIS = (
     "('estoy bien', 'todo tranqui', 'no me pasa nada'). Un saludo o una pregunta al robot es false.\n"
     "- tipo: 'saludo' (saluda o pregunta cómo está el robot), 'charla' (conversa de algo sin carga emocional), "
     "'desahogo' (cuenta algo que le pasa o siente) o 'pedido' (pide ayuda, opinión o una respuesta concreta).\n"
-    "El robot se llama Ottoman y le dicen Otto: si en el audio suena un nombre parecido, transcribilo 'Otto'."
 )
 
 GESTOS_VALIDOS = ["validar", "preguntar", "enfatizar", "explicar", "calmar", "celebrar", "pensar", "ofrecer",
                   "yo", "limite"]
 
-ESQUEMA_RESPUESTA = {
+# Un solo pedido por turno (para estirar la cuota gratuita): el modelo analiza las palabras y redacta
+# una respuesta por cada actitud posible. La actitud la siguen eligiendo las REGLAS, después, con el
+# veredicto completo (palabras + cara + voz): el modelo no sabe cuál se va a decir. CUIDADO no está
+# entre las candidatas porque es un mensaje fijo que no redacta el modelo (R1).
+CANDIDATAS = [a for a in ACTITUDES if a != "CUIDADO"]
+
+_FRASES = {"type": "ARRAY", "items": {
     "type": "OBJECT",
-    "properties": {"frases": {"type": "ARRAY", "items": {
+    "properties": {"texto": {"type": "STRING"}, "gesto": {"type": "STRING", "enum": GESTOS_VALIDOS}},
+    "required": ["texto", "gesto"]}}
+
+
+def esquema_turno(con_audio: bool) -> dict:
+    # Sin "propertyOrdering": con ese campo en objetos anidados Gemini se colgaba (más de 90 s sin
+    # responder). Sin él ordena las claves alfabéticamente, y "analisis" igual sale antes que
+    # "respuestas": primero lee el mensaje y después escribe.
+    campos = (["transcripcion"] if con_audio else []) + CAMPOS_ANALISIS
+    tipos = {"transcripcion": {"type": "STRING"}, **TIPOS_ANALISIS}
+    return {
         "type": "OBJECT",
-        "properties": {"texto": {"type": "STRING"}, "gesto": {"type": "STRING", "enum": GESTOS_VALIDOS}},
-        "required": ["texto", "gesto"]}}},
-    "required": ["frases"],
-}
+        "properties": {
+            "analisis": {"type": "OBJECT", "properties": {c: tipos[c] for c in campos}, "required": campos},
+            "respuestas": {"type": "OBJECT", "properties": {a: _FRASES for a in CANDIDATAS}, "required": CANDIDATAS},
+        },
+        "required": ["analisis", "respuestas"],
+    }
+
 
 INSTRUCCION_GESTOS = (
-    "FORMATO: devolvé un JSON con la lista 'frases', en orden. Cada elemento es UNA oración de tu respuesta "
-    "('texto') y el gesto corporal con que la acompañás ('gesto'):\n"
+    "FORMATO DE CADA RESPUESTA: una lista de frases, en orden. Cada elemento es UNA oración ('texto') y el "
+    "gesto corporal con que la acompañás ('gesto'):\n"
     "- validar: reconocés lo que la persona siente.\n"
     "- preguntar: hacés una pregunta (solo si en esta respuesta está permitido).\n"
     "- enfatizar: una idea importante; te acercás para remarcarla.\n"
@@ -171,6 +198,43 @@ INSTRUCCION_GESTOS = (
     "- limite: aclarás algo que no podés hacer.\n"
     "Elegí el gesto por lo que dice cada oración; no uses el mismo en todas."
 )
+
+
+def instruccion_turno(pistas: dict) -> str:
+    """Instrucciones del pedido único: analizar el mensaje y redactar una respuesta por actitud.
+
+    Las pistas llegan del servidor con lo que ya se sabe ANTES de redactar (cara, voz, charla
+    previa). Lo que depende del veredicto final se resuelve por actitud: por ejemplo, la regla
+    de no interrogar es más estricta en las actitudes que corresponden a una emoción negativa.
+    """
+    preguntas = pistas.get("preguntas", {})
+    comentarios = pistas.get("comentarios", {})
+    t = ("CÓMO ES ESTE PEDIDO: devolvés un JSON con dos partes.\n" + INSTRUCCION_ANALISIS +
+         "\nSEGUNDA PARTE, 'respuestas': tu respuesta a ese último mensaje, escrita en cinco versiones, una por "
+         "actitud. Un sistema de reglas que además mira la cara y la voz de la persona elige después cuál se "
+         "dice; vos no elegís, así que escribí las cinco bien. Las cinco reaccionan a lo mismo y cumplen todo lo "
+         "de arriba (largo, tono de amigo, sin consultorio, sin dar consejo médico); solo cambia la actitud. "
+         "Que no sean la misma frase con otras palabras.\n")
+    for a in CANDIDATAS:
+        t += f"- {a} ({ACTITUDES[a]['nombre']}): {ACTITUDES[a]['lexico']} "
+        t += ("Podés hacer como mucho UNA pregunta, solo si sale natural. " if preguntas.get(a, True)
+              else "NO hagas ninguna pregunta. ")
+        if comentarios.get(a):
+            t += (f"Si queda natural, podés comentar al pasar que {comentarios[a]}, como lo diría un amigo y sin "
+                  "tono de análisis; es opcional. ")
+        t += "\n"
+    if pistas.get("incongruencia"):
+        t += (f"Para CURIOSA: {pistas['incongruencia']}. Si la persona dice que está bien, tomalo como válido y "
+              "seguí la charla normal; como mucho, dejá caer al pasar que si en algún momento quiere hablar de "
+              "algo, estás. Sin insistir y sin decirle que la ves mal.\n")
+    if pistas.get("varios_turnos_mal"):
+        t += ("Para CALMA, CALIDA y SERIA: viene mal desde hace varios mensajes; sugerí, como amigo y sin sermón, "
+              "hablarlo también con alguien de confianza o con un profesional.\n")
+    t += ("Si en el análisis 'pide_consejo_medico' es true, las cinco versiones dicen, como amigo, que eso lo tiene "
+          "que ver un médico o un psicólogo, y después siguen la charla.\n"
+          "Acercate a la forma de hablar de la persona (vocabulario, largo de frases, trato), sin imitarla ni "
+          "exagerar.\n\n" + INSTRUCCION_GESTOS)
+    return t
 
 # Respaldo local: léxico mínimo de emociones (texto sin tildes)
 _LEXICO = {
@@ -259,6 +323,7 @@ class CoachLLM:
         self._ultimo: dict[str, str] = {}    # último modelo que anduvo para cada uso
         self._i_respaldo = 0
         self.ultimo_error: str | None = None
+        self.respaldo_por: str | None = None   # por qué el último turno usó el respaldo local
         self._recordar()
         if self.clave:
             # En segundo plano: el dashboard abre al instante aunque algún modelo esté saturado
@@ -311,7 +376,7 @@ class CoachLLM:
         self.candidatos = cadena
         # No se hace ninguna llamada de prueba: la cuota gratuita es de pocos pedidos por día y por
         # modelo. Si un modelo está saturado o sin cuota, la primera llamada real pasa al siguiente.
-        recordado = self._ultimo.get("respuesta")
+        recordado = self._ultimo.get("turno")
         self.modelo, self.estado = (recordado if recordado in cadena else cadena[0]), "conectado"
         self._ultimo = {k: v for k, v in self._ultimo.items() if v in cadena}
 
@@ -342,18 +407,36 @@ class CoachLLM:
             else:
                 config.pop("thinkingConfig", None)
             _registrar_pedido(modelo, 0)
-            r = requests.post(f"{API}/models/{modelo}:generateContent", json=cuerpo,
-                              headers={"x-goog-api-key": self.clave}, timeout=espera)
-            if r.status_code == 429:
-                _registrar_pedido(modelo, 429)
-            if r.status_code == 400 and self._sin_pensar.get(modelo, True):
-                self._sin_pensar[modelo] = False   # este modelo no permite apagar el razonamiento
-                config["maxOutputTokens"] = config.get("maxOutputTokens", 600) + 1500
-                continue
-            r.raise_for_status()
-            candidatos = r.json().get("candidates") or []
-            partes = candidatos[0].get("content", {}).get("parts", []) if candidatos else []
-            texto = "".join(p.get("text", "") for p in partes if not p.get("thought"))
+            # En streaming: a veces un modelo tarda 20 s o más en EMPEZAR (cola del servicio) y después
+            # genera rápido. Así `espera` es el tiempo máximo sin recibir nada (antes de la primera parte
+            # o entre partes): un modelo trabado se detecta pronto y uno que ya está escribiendo no se corta.
+            sin_nada = espera if self._sin_pensar.get(modelo, True) else espera + 15   # razonar demora el arranque
+            with requests.post(f"{API}/models/{modelo}:streamGenerateContent", params={"alt": "sse"},
+                               json=cuerpo, headers={"x-goog-api-key": self.clave}, stream=True,
+                               timeout=(5, sin_nada)) as r:
+                if r.status_code == 429:
+                    _registrar_pedido(modelo, 429)
+                if r.status_code == 400 and self._sin_pensar.get(modelo, True):
+                    self._sin_pensar[modelo] = False   # este modelo no permite apagar el razonamiento
+                    config["maxOutputTokens"] = config.get("maxOutputTokens", 600) + 1500
+                    continue
+                if not r.ok:
+                    r.content   # lee el cuerpo para que el mensaje de error quede disponible
+                r.raise_for_status()
+                r.encoding = "utf-8"   # el flujo no declara la codificación y se leería mal
+                texto, inicio = "", time.time()
+                try:
+                    for linea in r.iter_lines(decode_unicode=True):
+                        if not linea or not linea.startswith("data:"):
+                            continue
+                        candidatos = json.loads(linea[5:]).get("candidates") or []
+                        partes = candidatos[0].get("content", {}).get("parts", []) if candidatos else []
+                        texto += "".join(p.get("text", "") for p in partes if not p.get("thought"))
+                        if time.time() - inicio > 40:
+                            raise requests.Timeout("la respuesta no terminaba nunca")
+                except requests.ConnectionError as e:
+                    # requests informa como "error de conexión" el corte por espera a mitad del flujo
+                    raise requests.Timeout(str(e)) from e
             if not texto.strip():
                 raise RuntimeError("respuesta vacía del modelo")
             return texto
@@ -361,30 +444,28 @@ class CoachLLM:
 
     def _generar(self, sistema: str, contenidos: list, esquema: dict | None = None,
                  temperatura: float = 0.7, max_tokens: int = 700, espera: float = 6,
-                 uso: str = "respuesta") -> str:
+                 uso: str = "turno") -> str:
         """Prueba el modelo actual y, si está saturado o no responde, baja por la cadena."""
         config: dict = {"temperature": temperatura, "maxOutputTokens": max_tokens}
         if esquema:
             config["responseMimeType"] = "application/json"
             config["responseSchema"] = esquema
         ahora = time.time()
-        # El análisis (clasificar y transcribir) va primero a los modelos livianos y la respuesta a
-        # los mejores: así se reparte la cuota gratuita, que es por modelo, y la demo dura más.
+        # Se sigue con el modelo que anduvo la última vez; cuando se le acaba la cuota (que es por
+        # modelo) se baja al siguiente de la cadena, y así la demo dura más.
         base = self.candidatos
-        if uso == "analisis":
-            base = [n for n in base if "lite" in n] + [n for n in base if "lite" not in n]
-        primero = self._ultimo.get(uso) or (self.modelo if uso == "respuesta" else base[0])
+        primero = self._ultimo.get(uso) or self.modelo or base[0]
         orden = [primero] + [n for n in base if n != primero]
         vivos = [n for n in orden if self._caidos.get(n, 0) < ahora] or orden
         ultimo: Exception | None = None
         inicio = time.time()
         for n in vivos:
-            if time.time() - inicio > 14:      # no hacer esperar a la persona más que esto
+            if time.time() - inicio > 20:      # no hacer esperar a la persona más que esto
                 break
             try:
                 texto = self._llamar(n, sistema, contenidos, config, espera)
                 self._ultimo[uso] = n
-                if uso == "respuesta":
+                if uso == "turno":
                     self.modelo = n
                 self._anotar()
                 return texto
@@ -396,44 +477,78 @@ class CoachLLM:
                     break   # sin internet no tiene sentido probar otro modelo
         raise ultimo or RuntimeError("no hay modelos disponibles")
 
-    # ---------------------------------------------------------------- 1) análisis
-    def analizar(self, texto: str | None, wav: bytes | None) -> dict:
+    # ---------------------------------------------------------------- el turno (un solo pedido)
+    def conversar(self, texto: str | None, wav: bytes | None, historial: list[dict], pistas: dict) -> dict:
+        """Un pedido a Gemini con el análisis de las palabras y una respuesta por actitud candidata.
+
+        `texto` es lo que escribió la persona o lo que transcribió whisper en la PC; `wav` solo llega
+        si la transcripción local no anduvo (entonces transcribe Gemini, en este mismo pedido).
+        `pistas` trae lo que ya se sabe antes de redactar (de la cara, la voz y la charla previa):
+        preguntas permitidas por actitud, comentario opcional por actitud, posible incongruencia y M3.
+        Devuelve el análisis (mismas claves que antes) más 'respuestas' {actitud: frases}, o
+        'respuestas' None si se usó el respaldo local.
+        """
+        self.respaldo_por = None
         if self.disponible:
             try:
-                if wav:
-                    partes = [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}},
-                              {"text": "Mensaje hablado de la persona (audio adjunto)."}]
-                else:
-                    partes = [{"text": f"Mensaje escrito de la persona:\n{texto}"}]
-                crudo = self._generar(INSTRUCCION_ANALISIS, [{"role": "user", "parts": partes}],
-                                      esquema=ESQUEMA_ANALISIS, temperatura=0.1, max_tokens=600,
-                                      espera=15 if wav else 6, uso="analisis")
-                d = json.loads(crudo)
-                if wav and not (d.get("transcripcion") or "").strip():
-                    # A veces el modelo devuelve el JSON sin transcribir: se reintenta pidiendo
-                    # solo la transcripción y después se analiza ese texto.
-                    solo = self._generar(
-                        "Transcribí textualmente lo que dice la persona en el audio, en español. "
-                        "Devolvé solo la transcripción, sin comentarios. Si no hay voz, devolvé una cadena vacía.",
-                        [{"role": "user", "parts": partes[:1] + [{"text": "Transcribí este audio."}]}],
-                        temperatura=0.0, max_tokens=500, espera=20, uso="analisis").strip().strip('"')
-                    if len(solo) < 2:
-                        raise RuntimeError("no se entendió el audio")
-                    return self.analizar(solo, None)
-                probs = normalizar({e: d.get(e.lower(), 0.0) for e in EMOCIONES})
-                self.ultimo_error = None
-                return {
-                    "transcripcion": (d.get("transcripcion") or texto or "").strip(),
-                    "probs": probs,
-                    "intensidad": max(0.0, min(1.0, float(d.get("intensidad", 0.5)))),
-                    "trato": d.get("trato", "voseo"), "registro": d.get("registro", ""),
-                    "riesgo": bool(d.get("riesgo")), "pide_consejo_medico": bool(d.get("pide_consejo_medico")),
-                    "dice_estar_bien": bool(d.get("dice_estar_bien")), "tipo": d.get("tipo", "charla"),
-                    "origen": f"Gemini ({self._ultimo.get('analisis', self.modelo)})",
-                }
+                return self._conversar_gemini(texto, wav, historial, pistas)
             except Exception as e:
                 self.ultimo_error = self._resumir(e)
-        return self._analizar_local(texto or "")
+                self.respaldo_por = self._motivo(e)
+        else:
+            self.respaldo_por = "sin clave de Gemini" if not self.clave else f"Gemini {self.estado}"
+        if wav and not texto:
+            return {"transcripcion": "", "respuestas": None, "origen": "respaldo local (sin Gemini)"}
+        return {**self._analizar_local(texto or ""), "respuestas": None}
+
+    def _conversar_gemini(self, texto, wav, historial, pistas) -> dict:
+        contenidos = []
+        for h in historial[-8:]:
+            contenidos.append({"role": "user", "parts": [{"text": h["usuario"]}]})
+            contenidos.append({"role": "model", "parts": [{"text": h["robot"]}]})
+        if wav and not texto:
+            partes = [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}},
+                      {"text": "(Mensaje hablado: el audio está adjunto.)"}]
+        else:
+            partes = [{"text": texto}]
+        contenidos.append({"role": "user", "parts": partes})
+        crudo = self._generar(REGLAS_FIJAS + "\n\n" + instruccion_turno(pistas), contenidos,
+                              esquema=esquema_turno(bool(wav and not texto)), temperatura=0.7,
+                              max_tokens=2200, espera=15 if wav else 10, uso="turno")
+        d = json.loads(crudo)
+        a = d.get("analisis") or {}
+        dicho = (texto or a.get("transcripcion") or "").strip()
+        respuestas = {}
+        for actitud in CANDIDATAS:
+            lista = (d.get("respuestas") or {}).get(actitud) or []
+            frases = [{"texto": _limpiar_para_voz(str(f.get("texto", ""))),
+                       "gesto": f.get("gesto") if f.get("gesto") in GESTOS_VALIDOS else "explicar"}
+                      for f in lista if isinstance(f, dict)]
+            frases = [f for f in frases if f["texto"]]
+            if len(" ".join(f["texto"] for f in frases)) >= 8:
+                respuestas[actitud] = frases
+        self.ultimo_error = None
+        return {
+            "transcripcion": dicho,
+            "probs": normalizar({e: a.get(e.lower(), 0.0) for e in EMOCIONES}),
+            "intensidad": max(0.0, min(1.0, float(a.get("intensidad", 0.5)))),
+            "trato": a.get("trato", "voseo"), "registro": a.get("registro", ""),
+            "riesgo": bool(a.get("riesgo")), "pide_consejo_medico": bool(a.get("pide_consejo_medico")),
+            "dice_estar_bien": bool(a.get("dice_estar_bien")), "tipo": a.get("tipo", "charla"),
+            "origen": f"Gemini ({self._ultimo.get('turno', self.modelo)})",
+            "respuestas": respuestas or None,
+        }
+
+    @staticmethod
+    def _motivo(e: Exception) -> str:
+        """Motivo del respaldo en palabras simples, para el aviso del chat."""
+        if isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code == 429:
+            return "parece que se terminó la cuota gratuita de hoy"
+        if isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout):
+            return "no hay conexión a internet"
+        if isinstance(e, requests.Timeout):
+            return "Gemini tardó demasiado"
+        return "Gemini no respondió"
 
     def _analizar_local(self, texto: str) -> dict:
         t = " " + _plano(texto) + " "
@@ -457,66 +572,10 @@ class CoachLLM:
             "origen": "respaldo local (sin Gemini)",
         }
 
-    # ---------------------------------------------------------------- 2) respuesta
-    def responder(self, texto_usuario: str, historial: list[dict], veredicto: dict, decision: dict,
-                  analisis: dict) -> tuple[str, str, list[dict]]:
-        """Devuelve (respuesta, origen, frases con su gesto)."""
-        if self.disponible:
-            try:
-                activos = [m["entonces"] for m in decision["modificadores"] if m["activo"]]
-                contexto = (
-                    f"ACTITUD PARA ESTA RESPUESTA: {decision['nombre']}. {decision['descripcion']}\n"
-                    f"Cómo hablar con esta actitud: {decision['lexico']}\n"
-                    f"Lectura interna (no la menciones): la persona parece sentir "
-                    f"{NOMBRES[veredicto['emocion']].lower()} con intensidad {veredicto['intensidad']:.0%} "
-                    f"(confianza de la lectura {veredicto['confianza']:.0%}).\n"
-                )
-                if veredicto.get("incongruencia"):
-                    inc = veredicto["incongruencia"]
-                    contexto += (f"La persona dijo que está bien, pero su {inc['otra']} muestra "
-                                 f"{NOMBRES[inc['emocion_otra']].lower()}. Tomá su respuesta como válida y seguí la "
-                                 "charla normal; como mucho, dejá caer al pasar que si en algún momento quiere "
-                                 "hablar de algo, estás. Sin insistir y sin decirle que la ves mal.\n")
-                # Preguntas: Ottoman no interroga; como mucho una pregunta suave cada tanto
-                if analisis.get("puede_preguntar"):
-                    contexto += ("Preguntas: en esta respuesta podés hacer como mucho UNA pregunta, solo si sale "
-                                 "natural.\n")
-                else:
-                    contexto += "Preguntas: en esta respuesta NO hagas ninguna pregunta.\n"
-                contexto += f"Tipo de mensaje: {analisis.get('tipo', 'charla')}.\n"
-                if analisis.get("observacion"):
-                    contexto += (f"Si queda natural, podés comentar al pasar que {analisis['observacion']}, como lo "
-                                 "diría un amigo y sin tono de análisis. Es opcional.\n")
-                if analisis.get("registro"):
-                    contexto += (f"Forma de hablar de la persona: {analisis['registro']} (trato: {analisis.get('trato')}). "
-                                 "Acercate a su vocabulario y a su largo de frases, sin imitarla ni exagerar, "
-                                 "siempre como amigo y dentro de la actitud indicada.\n")
-                for a in activos:
-                    contexto += f"Indicación adicional: {a}.\n"
-                contenidos = []
-                for h in historial[-8:]:
-                    contenidos.append({"role": "user", "parts": [{"text": h["usuario"]}]})
-                    contenidos.append({"role": "model", "parts": [{"text": h["robot"]}]})
-                contenidos.append({"role": "user", "parts": [{"text": texto_usuario}]})
-                crudo = self._generar(REGLAS_FIJAS + "\n\n" + contexto + INSTRUCCION_GESTOS, contenidos,
-                                      esquema=ESQUEMA_RESPUESTA, temperatura=0.75, max_tokens=700)
-                try:
-                    frases = [{"texto": _limpiar_para_voz(str(f.get("texto", ""))),
-                               "gesto": f.get("gesto") if f.get("gesto") in GESTOS_VALIDOS else "explicar"}
-                              for f in json.loads(crudo).get("frases", [])]
-                    frases = [f for f in frases if f["texto"]]
-                except (ValueError, AttributeError, TypeError):
-                    frases = gestos_por_heuristica(_limpiar_para_voz(crudo))
-                salida = " ".join(f["texto"] for f in frases)
-                if len(salida) >= 8:
-                    self.ultimo_error = None
-                    return salida, f"Gemini ({self.modelo})", frases
-            except Exception as e:
-                self.ultimo_error = self._resumir(e)
+    # ---------------------------------------------------------------- respaldo local
+    def respaldo(self, decision: dict) -> tuple[str, str, list[dict]]:
+        """Respuesta predefinida de la actitud elegida, cuando no hubo respuesta de Gemini."""
         opciones = _RESPALDO.get(decision["actitud"], _RESPALDO["CURIOSA"])
         self._i_respaldo += 1
         salida = opciones[self._i_respaldo % len(opciones)]
-        if any(m["id"] == "M1" and m["activo"] for m in decision["modificadores"]):
-            salida = ("Mirá, eso te lo tiene que decir un médico; ahí no me meto porque te puedo embarrar. "
-                      "Para charlar sí estoy. ") + salida
         return salida, "respaldo local (sin Gemini)", gestos_por_heuristica(salida)

@@ -263,7 +263,7 @@ async function enviarTurno({ texto, wav, dur }) {
     pintarVeredicto(r); pintarDecision(r);
     mensaje("robot", r.respuesta, `${r.decision.nombre} · ${r.origen_respuesta}`);
     $("origen-llm").textContent = r.origen_respuesta;
-    if (r.llm_error) avisar(`Gemini no respondió (${r.llm_error}). Usé el respaldo local.`);
+    avisarCuota(r);
     st.actitudOjos = r.decision.ojos; st.opcionesOjos = { cuidado: r.decision.actitud === "CUIDADO", expresividad: r.decision.expresividad };
     Ojos.fijar(st.actitudOjos, st.opcionesOjos);
     const disenos = (r.frases || []).map((f) => Ojos.nombre(Ojos.disenoDe(f.gesto))).filter((d, i, l) => d !== l[i - 1]);
@@ -481,6 +481,47 @@ async function capturar() {
 }
 
 /* ===================== Estado general ===================== */
+/* ===================== Cuota de Gemini ===================== */
+/* Cada turno gasta un pedido; la capa gratuita da unos 20 por día y por modelo. El cartel muestra
+   cuántos mensajes quedan (aproximado): verde, ámbar con 10 o menos, rojo con 3 o menos. */
+const AVISO_CUOTA = 5;
+function pintarCuota(llm) {
+  const uso = llm.uso?.modelos || {}, cadena = llm.candidatos || [], n = llm.restantes;
+  const chip = $("chip-uso");
+  if (!cadena.length || n == null) {
+    chip.className = "chip fijo " + (llm.estado === "conectando" ? "" : "mal");
+    chip.querySelector(".txt").textContent = llm.estado === "conectando" ? "Gemini: conectando…" : "Sin Gemini: respuestas de respaldo";
+    chip.title = "Sin conexión con Gemini, Ottoman contesta con frases preparadas.";
+    return;
+  }
+  chip.className = "chip fijo " + (n > 10 ? "ok" : n > 3 ? "aviso" : "mal");
+  chip.querySelector(".txt").textContent = n > 0 ? `Te quedan ~${n} mensajes hoy` : "Sin mensajes de Gemini hasta mañana";
+  chip.title = "Mensajes que quedan hoy con la clave gratuita de Gemini (aproximado). Se renuevan a la medianoche " +
+    "del Pacífico, cerca de las 5 de la mañana de Argentina.\nPedidos por modelo:\n" +
+    cadena.map((m) => `${m}: ${uso[m]?.pedidos || 0} de ~${llm.limite_flash}${uso[m]?.agotado ? " (agotado)" : ""}`).join("\n");
+}
+/* Después de cada turno: actualiza el cartel y avisa en la charla si Ottoman pasó al respaldo local,
+   si volvió Gemini o si quedan pocos mensajes. */
+function avisarCuota(r) {
+  if (r.cuota && st.info) {
+    Object.assign(st.info.llm, { uso: r.cuota.uso, restantes: r.cuota.restantes, candidatos: r.cuota.candidatos });
+    pintarCuota(st.info.llm);
+  }
+  if (r.respaldo && !st.enRespaldo) {
+    const cuota = /cuota/.test(r.respaldo) ? " La cuota se renueva cerca de las 5 de la mañana." : "";
+    mensaje("sistema respaldo", `Ottoman pasó al respaldo local, sin Gemini (${r.respaldo}). Mientras tanto contesta con ` +
+      `frases preparadas, más simples.${cuota}`);
+  } else if (!r.respaldo && st.enRespaldo) {
+    avisar("Volvió Gemini: Ottoman ya contesta normal.");
+  }
+  st.enRespaldo = !!r.respaldo;
+  const n = r.cuota?.restantes;
+  if (!r.respaldo && n != null && n <= AVISO_CUOTA && !st.avisoPocos) {
+    st.avisoPocos = true;
+    mensaje("sistema respaldo", `Quedan ~${n} mensajes con Gemini por hoy. Después Ottoman sigue con frases preparadas.`);
+  }
+}
+
 function pintarEstadoGeneral() {
   const i = st.info; if (!i) return;
   pintarPerfil();
@@ -488,15 +529,7 @@ function pintarEstadoGeneral() {
   coach.className = "chip fijo " + (i.llm.disponible ? "ok" : "aviso");
   coach.querySelector(".txt").textContent = i.llm.disponible ? `Coach: Gemini (${i.llm.modelo})`
     : i.llm.estado === "conectando" ? "Coach: conectando con Gemini…" : `Coach: respaldo local (${i.llm.estado})`;
-  // Cuota gratuita de Gemini: cada turno gasta 2 pedidos; los modelos "flash" admiten 20 por día
-  const uso = i.llm.uso?.modelos || {}, cadena = i.llm.candidatos || [];
-  const total = Object.values(uso).reduce((n, m) => n + m.pedidos, 0);
-  const libres = cadena.filter((m) => !uso[m]?.agotado && (m.includes("lite") || (uso[m]?.pedidos || 0) < i.llm.limite_flash)).length;
-  const chipUso = $("chip-uso");
-  chipUso.className = "chip fijo " + (!cadena.length ? "" : libres >= 3 ? "ok" : libres >= 1 ? "aviso" : "mal");
-  chipUso.querySelector(".txt").textContent = cadena.length ? `Gemini hoy: ${total} pedidos · ${libres} de ${cadena.length} modelos con cuota` : "Gemini hoy: sin clave";
-  chipUso.title = "Pedidos por modelo en el día de cuota (se reinicia a la medianoche del Pacífico, cerca de las 5 de la mañana de Argentina):\n" +
-    cadena.map((m) => `${m}: ${uso[m]?.pedidos || 0}${m.includes("lite") ? "" : " de " + i.llm.limite_flash}${uso[m]?.agotado ? " (agotado)" : ""}`).join("\n");
+  pintarCuota(i.llm);
   tres.className = "chip fijo " + (i.cuerpo.disponible ? "ok" : "mal");
   tres.querySelector(".txt").textContent = i.cuerpo.disponible ? "3D: activo" : "3D: no disponible";
   $("aviso-sim").hidden = i.cuerpo.disponible; $("sim").hidden = !i.cuerpo.disponible;
