@@ -72,8 +72,11 @@
     }
   }
 
+  let iniciada = false;
   window.Bienvenida = {
     iniciar(estado) {
+      if (iniciada) return;
+      iniciada = true;
       $("bv-empezar").onclick = () => empezar(true);
       $("bv-sin-clave").onclick = () => empezar(false);
       $("dlg-bienvenida").addEventListener("cancel", (ev) => ev.preventDefault());   // Escape no la cierra sin datos
@@ -85,4 +88,7 @@
     },
     actualizar: mostrarActualizacion,
   };
+  // Este archivo carga después de app.js: si app.js ya pidió el estado antes de que esto existiera,
+  // la bienvenida se arranca sola acá (si no, la arranca app.js; las dos llamadas no se pisan).
+  fetch("/api/estado").then((r) => r.json()).then((e) => window.Bienvenida.iniciar(e)).catch(() => {});
 })();
