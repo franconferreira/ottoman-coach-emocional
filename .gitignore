@@ -4,10 +4,11 @@ __pycache__/
 .venv/
 datos/audio_tmp/
 .claude/
-datos/audio_tmp/
 datos/uso_gemini.json
 *.bak
 datos/memoria_gemini.json
 web/prev/
 web/paletas.html
 modelos/whisper/
+dist/
+anterior/

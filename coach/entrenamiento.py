@@ -18,8 +18,7 @@ import numpy as np
 from .emociones import EMOCIONES
 
 RAIZ = Path(__file__).resolve().parent.parent
-DIR_DATOS = RAIZ / "datos"
-DIR_MODELOS = RAIZ / "modelos"
+from .rutas import DATOS as DIR_DATOS, MODELOS_PERSONALES as DIR_MODELOS, MODO_USUARIO  # noqa: E402
 _lock = threading.Lock()
 
 
@@ -32,7 +31,7 @@ _perfiles: dict | None = None
 
 
 def _guardar_perfiles() -> None:
-    DIR_DATOS.mkdir(exist_ok=True)
+    DIR_DATOS.mkdir(parents=True, exist_ok=True)
     ARCHIVO_PERFILES.write_text(json.dumps(_perfiles, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -41,8 +40,12 @@ def _cargar_perfiles() -> dict:
     if _perfiles is None:
         if ARCHIVO_PERFILES.exists():
             _perfiles = json.loads(ARCHIVO_PERFILES.read_text(encoding="utf-8"))
+        elif MODO_USUARIO:
+            # Instalación nueva: un perfil sin nombre, que se completa en la pantalla de bienvenida
+            _perfiles = {"activo": "p1", "perfiles": {"p1": {"nombre": "", "firma": None}}}
+            _guardar_perfiles()
         else:
-            # Primera vez: los datos que ya existían pasan a ser el primer perfil
+            # Primera vez en el repositorio: los datos que ya existían pasan a ser el primer perfil
             _perfiles = {"activo": "p1", "perfiles": {"p1": {"nombre": "Franco", "firma": None}}}
             for modalidad in ("cara", "voz"):
                 movimientos = [(DIR_DATOS / f"muestras_{modalidad}.csv", DIR_DATOS / "perfiles" / "p1")]
@@ -63,6 +66,16 @@ def perfil_activo() -> str:
 def nombre_perfil(pid: str | None = None) -> str:
     p = _cargar_perfiles()
     return p["perfiles"][pid or p["activo"]]["nombre"]
+
+
+def renombrar_perfil(nombre: str, pid: str | None = None) -> None:
+    nombre = " ".join(nombre.split())[:40]
+    if not nombre:
+        raise ValueError("El perfil necesita un nombre.")
+    p = _cargar_perfiles()
+    with _lock:
+        p["perfiles"][pid or p["activo"]]["nombre"] = nombre
+        _guardar_perfiles()
 
 
 def perfiles() -> dict:

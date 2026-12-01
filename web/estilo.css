@@ -293,3 +293,25 @@ dialog::backdrop { background: rgba(3, 6, 14, .72); }
 .fb-campo { display: grid; gap: 5px; font-size: 13px; margin-top: 12px; }
 #notas-preguntas .fb-campo { margin-top: 0; }
 .fila.fin { justify-content: flex-end; }
+
+/* ---------- Bienvenida y actualización ---------- */
+dialog.bienvenida { width: min(520px, 94vw); display: grid; gap: 12px; }
+dialog.bienvenida:not([open]) { display: none; }
+.bienvenida h2 { font-size: 22px; text-transform: none; letter-spacing: 0; color: var(--texto); }
+.bv-ojos { display: flex; gap: 22px; justify-content: center; padding: 14px; border-radius: 12px; background: #03060d; }
+.bv-ojos i { width: 26px; height: 40px; border-radius: 13px; background: var(--ottoman); box-shadow: 0 0 16px var(--ottoman); }
+.bienvenida .fb-campo small { display: block; margin-top: 4px; font-size: 12px; }
+.bv-privacidad summary { cursor: pointer; color: var(--acento); }
+.bv-privacidad p { margin-top: 6px; font-size: 13px; color: var(--apagado); }
+.bv-error { color: var(--mal); min-height: 1em; font-size: 13px; }
+.aviso-actualizacion { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  margin: 12px 18px 0; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--acento);
+  background: color-mix(in srgb, var(--acento) 12%, var(--panel)); }
+.aviso-actualizacion p { margin-top: 4px; color: var(--apagado); font-size: 13px; white-space: pre-line; }
+.aviso-actualizacion a.boton { text-decoration: none; color: var(--texto); }
+.version { color: var(--apagado); font-size: 12px; margin-left: 6px; }
+.bienvenida input[type="text"] {
+  font: inherit; color: var(--texto); background: var(--campo); border: 1px solid var(--borde);
+  border-radius: 9px; padding: 9px 12px;
+}
+.bienvenida input[type="text"]:focus { outline: 2px solid var(--acento); outline-offset: 1px; }

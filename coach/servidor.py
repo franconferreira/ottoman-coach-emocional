@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -12,9 +13,11 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 RAIZ = Path(__file__).resolve().parent.parent
-load_dotenv(RAIZ / ".env")
+from .rutas import ARCHIVO_CLAVE, EMPAQUETADO  # noqa: E402
 
-from . import entrenamiento, feedback, reglas, tts  # noqa: E402
+load_dotenv(ARCHIVO_CLAVE)
+
+from . import actualizar, entrenamiento, feedback, reglas, tts  # noqa: E402
 from .cara import AnalizadorCara  # noqa: E402
 from .cuerpo import GESTOS, AnimadorCuerpo, gesto_permitido  # noqa: E402
 from .emociones import EMOCIONES, NEGATIVAS, NOMBRES, PESOS, dominante, fusionar, normalizar  # noqa: E402
@@ -44,14 +47,63 @@ def _fiabilidad(modalidad: str) -> float:
     return float(modelo["precision_validacion"]) if modelo else 0.6
 
 
+def _guardar_clave(clave: str) -> None:
+    """Guarda la clave de Gemini en el archivo de configuración, conservando las demás líneas."""
+    lineas = ARCHIVO_CLAVE.read_text(encoding="utf-8").splitlines() if ARCHIVO_CLAVE.exists() else []
+    lineas = [l for l in lineas if not l.strip().startswith("GEMINI_API_KEY=")] + [f"GEMINI_API_KEY={clave}"]
+    ARCHIVO_CLAVE.parent.mkdir(parents=True, exist_ok=True)
+    ARCHIVO_CLAVE.write_text("\n".join(lineas) + "\n", encoding="utf-8")
+
+
+# Al arrancar, preguntar en segundo plano si hay una versión nueva publicada
+threading.Thread(target=actualizar.buscar, daemon=True).start()
+
+
+@app.post("/api/actualizar")
+async def api_actualizar():
+    if not actualizar.estado().get("puede_instalar"):
+        raise HTTPException(400, "Esta copia de Ottoman no se puede actualizar sola.")
+    try:
+        r = await asyncio.to_thread(actualizar.instalar)
+    except Exception as e:
+        raise HTTPException(500, str(e))
+    actualizar.reiniciar_en(1.0)
+    return {"version": r["version"], "mensaje": "Listo. Ottoman se está reiniciando con la versión nueva…"}
+
+
+@app.post("/api/configuracion")
+async def api_configuracion(request: Request):
+    """Pantalla de bienvenida: el nombre de la persona y la clave de Gemini."""
+    d = await request.json()
+    nombre, clave = str(d.get("nombre") or "").strip(), str(d.get("clave") or "").strip()
+    if clave:
+        problema = await asyncio.to_thread(llm.validar_clave, clave)
+        if problema:
+            raise HTTPException(400, problema)
+    if nombre:
+        try:
+            entrenamiento.renombrar_perfil(nombre)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    if clave:
+        _guardar_clave(clave)
+        llm.configurar_clave(clave)
+    return {"ok": True}
+
+
 def _estado() -> dict:
     return {
+        "version": actualizar.version_local(),
+        "empaquetado": EMPAQUETADO,
+        "actualizacion": actualizar.estado(),
+        "bienvenida": {"falta_nombre": not entrenamiento.nombre_perfil(), "falta_clave": not llm.clave},
         "llm": {"disponible": llm.disponible, "estado": llm.estado, "modelo": llm.modelo or None,
                 "ultimo_error": llm.ultimo_error, "uso": uso_de_hoy(), "candidatos": llm.candidatos,
                 "limite_flash": LIMITE_DIARIO_FLASH, "restantes": mensajes_restantes(llm.candidatos)},
         "transcripcion": transcriptor.info(),
         "cuerpo": {"disponible": cuerpo is not None and cuerpo.error is None,
-                   "error": error_cuerpo or (cuerpo.error if cuerpo else None)},
+                   "error": error_cuerpo or (cuerpo.error if cuerpo else None),
+                   "calidad": getattr(cuerpo, "calidad", None)},
         "cara": {"modelo_personal": cara.modelo.disponible(), "datos": entrenamiento.resumen("cara")},
         "voz": {"modelo_personal": voz.modelo.disponible(), "datos": entrenamiento.resumen("voz")},
         "emociones": [{"clave": e, "nombre": NOMBRES[e]} for e in EMOCIONES],
@@ -378,7 +430,7 @@ def inicio():
     """Sirve la página con la versión de cada archivo en su dirección, para que el navegador
     nunca use una copia vieja guardada en caché después de un cambio."""
     html = (RAIZ / "web" / "index.html").read_text(encoding="utf-8")
-    for archivo in ("estilo.css", "ojos.js", "app.js", "feedback.js"):
+    for archivo in ("estilo.css", "ojos.js", "app.js", "feedback.js", "bienvenida.js"):
         version = int((RAIZ / "web" / archivo).stat().st_mtime)
         html = html.replace(f"/web/{archivo}", f"/web/{archivo}?v={version}")
     return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})

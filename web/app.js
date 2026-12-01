@@ -583,6 +583,7 @@ async function iniciar() {
     st.info = await api("/api/estado");
     pintarEstadoGeneral();
     pintarReglas(st.info.reglas.reglas, st.info.reglas.modificadores);
+    window.Bienvenida?.iniciar(st.info);
     if (st.info.cuerpo.disponible) $("sim").src = "/sim/stream";
   } catch (e) { avisar("No pude conectar con el servidor local: " + e.message); }
   pintarChips();

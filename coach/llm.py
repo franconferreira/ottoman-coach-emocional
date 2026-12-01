@@ -26,8 +26,10 @@ from .emociones import EMOCIONES, normalizar
 from .reglas import ACTITUDES
 
 API = "https://generativelanguage.googleapis.com/v1beta"
-ARCHIVO_USO = Path(__file__).resolve().parent.parent / "datos" / "uso_gemini.json"
-ARCHIVO_MEMORIA = Path(__file__).resolve().parent.parent / "datos" / "memoria_gemini.json"
+from .rutas import DATOS  # noqa: E402
+
+ARCHIVO_USO = DATOS / "uso_gemini.json"
+ARCHIVO_MEMORIA = DATOS / "memoria_gemini.json"
 LIMITE_DIARIO_FLASH = 20   # pedidos por día y por modelo en la capa gratuita (informado por la API)
 
 
@@ -47,7 +49,7 @@ def _registrar_pedido(modelo: str, estado: int) -> None:
             m["agotado"] = True
         else:
             m["pedidos"] += 1
-        ARCHIVO_USO.parent.mkdir(exist_ok=True)
+        ARCHIVO_USO.parent.mkdir(parents=True, exist_ok=True)
         ARCHIVO_USO.write_text(json.dumps(uso, indent=1), encoding="utf-8")
     except Exception:
         pass
@@ -344,13 +346,32 @@ class CoachLLM:
 
     def _anotar(self) -> None:
         try:
-            ARCHIVO_MEMORIA.parent.mkdir(exist_ok=True)
+            ARCHIVO_MEMORIA.parent.mkdir(parents=True, exist_ok=True)
             ARCHIVO_MEMORIA.write_text(json.dumps({"t": time.time(), "ultimo": self._ultimo,
                                                    "sin_pensar": self._sin_pensar}), encoding="utf-8")
         except Exception:
             pass
 
     # ---------------------------------------------------------------- conexión
+    @staticmethod
+    def validar_clave(clave: str) -> str | None:
+        """Prueba la clave pidiendo la lista de modelos (no gasta cuota). Devuelve el problema o None."""
+        try:
+            r = requests.get(f"{API}/models", params={"pageSize": 1}, headers={"x-goog-api-key": clave}, timeout=10)
+        except requests.RequestException:
+            return "No pude conectarme con Google para revisar la clave. Fijate que haya internet."
+        if r.status_code in (400, 401, 403):
+            return "Esa clave no funciona. Revisá que esté copiada completa, sin espacios de más."
+        if not r.ok:
+            return f"Google respondió con un error ({r.status_code}). Probá de nuevo en un rato."
+        return None
+
+    def configurar_clave(self, clave: str) -> None:
+        self.clave = clave.strip()
+        os.environ["GEMINI_API_KEY"] = self.clave
+        self.estado, self.candidatos, self._caidos = "conectando", [], {}
+        threading.Thread(target=self._elegir_modelo, daemon=True).start()
+
     def _elegir_modelo(self) -> None:
         try:
             r = requests.get(f"{API}/models", params={"pageSize": 200},

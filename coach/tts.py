@@ -11,7 +11,9 @@ import uuid
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-DIR_AUDIO = RAIZ / "datos" / "audio_tmp"
+from .rutas import DATOS  # noqa: E402
+
+DIR_AUDIO = DATOS / "audio_tmp"
 VOZ = "es-AR-TomasNeural"
 # Voz de caricatura: más aguda y ágil que la voz natural (los efectos de megáfono, saturación
 # y eco se aplican en el navegador al reproducirla)

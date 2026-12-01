@@ -82,11 +82,8 @@ class SinDictado(RuntimeError):
 # ------------------------------------------------------------------ carpetas
 def carpeta_datos() -> Path:
     """Datos del usuario, fuera de la carpeta del programa. `OTTOMAN_DATOS` la cambia (pruebas)."""
-    propia = os.environ.get("OTTOMAN_DATOS", "").strip()
-    if propia:
-        return Path(propia)
-    local = os.environ.get("LOCALAPPDATA", "").strip()
-    return Path(local) / "Ottoman" if local else Path.home() / ".ottoman"
+    from .rutas import USUARIO
+    return USUARIO
 
 
 def carpeta_feedback() -> Path:

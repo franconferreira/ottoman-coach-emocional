@@ -38,6 +38,10 @@ Un turno: la persona habla o escribe → **percepción** → **veredicto** → *
 | `coach/cuerpo.py` | Animación cinemática del G1 en MuJoCo: gestos de cuerpo entero por frase, ojos 3D en la cabeza, cámara movible, fondo "atardecer". |
 | `coach/tts.py` | Voz con edge-tts (`es-AR-TomasNeural`). Modo caricatura: tono +20 Hz, velocidad +14%. |
 | `coach/entrenamiento.py` | Perfiles por persona, muestras y entrenamiento (regresión logística vs. MLP, validación cruzada por ráfagas). |
+| `coach/rutas.py` | Dónde vive cada cosa. En el repositorio, `datos/`, `modelos/` y `.env`; en el paquete instalable (trae `python/`), los datos de la persona van a `%LOCALAPPDATA%\Ottoman` para que las actualizaciones no los borren. `OTTOMAN_DATOS` fuerza otra carpeta (útil para probar una instalación nueva sin tocar tus datos). |
+| `coach/actualizar.py` | Busca el último Release de GitHub; si es más nuevo que `version.json`, el dashboard ofrece "Actualizar ahora": baja solo `coach/` y `web/`, guarda la versión anterior en `anterior/` y reinicia (código de salida 3). Si cambió `requirements.txt`, manda a bajar el paquete completo. |
+| `paquete/` | `empaquetar.py` arma `dist/Ottoman.zip` (Python embebido + librerías copiadas del `.venv` + programa + modelos, sin datos personales); `Abrir Ottoman.bat` e `iniciar.py` son el lanzador de doble clic. |
+| `web/bienvenida.js` | Pantalla de bienvenida (nombre y clave de Gemini, con aviso de qué datos salen de la PC) y aviso de versión nueva. |
 | `web/index.html`, `app.js`, `estilo.css` | Dashboard. Los efectos de la voz de caricatura (megáfono, saturación, eco) se aplican en el navegador. |
 | `web/ojos.js` | Ojos del panel: nueve diseños, cambio por parpadeo, uno por frase según el gesto. |
 | `entorno/` | Simulador de la cátedra. **No se modifica**: el fondo y los ojos se aplican en tiempo de ejecución. |
@@ -71,6 +75,11 @@ Datos: `datos/perfiles.json` y `datos/perfiles/<id>/` (muestras numéricas, nunc
 - No usar `propertyOrdering` en el esquema de respuesta: con objetos anidados Gemini se colgaba.
 - El dashboard muestra "Te quedan ~N mensajes hoy" (verde, ámbar con 10 o menos, rojo con 3 o menos) y avisa en
   el chat cuando Ottoman pasa al respaldo local y cuando vuelve Gemini.
+
+**Versiones**
+- `version.json` lleva la versión. Para publicar una: subir el número, hacer commit, crear el Release `vX.Y.Z` en
+  GitHub con una nota de cambios en castellano simple (la lee el tester en el aviso) y, si cambiaron las librerías,
+  adjuntar un `Ottoman.zip` nuevo armado con `paquete/empaquetar.py`.
 
 ## Convenciones
 

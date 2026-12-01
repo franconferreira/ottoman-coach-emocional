@@ -11,7 +11,7 @@
   <div class="marca">
     <span class="logo" aria-hidden="true"><i></i><i></i></span>
     <div>
-      <h1>Ottoman</h1>
+      <h1>Ottoman <span class="version" id="version"></span></h1>
       <p>Coach emocional · un pato de goma para lo que sentís</p>
     </div>
   </div>
@@ -31,6 +31,14 @@
   </div>
 </header>
 
+<div class="aviso-actualizacion" id="aviso-actualizacion" hidden>
+  <div><strong id="act-titulo"></strong><p id="act-notas"></p></div>
+  <div class="fila">
+    <button type="button" class="boton primario" id="act-boton">Actualizar ahora</button>
+    <a class="boton" id="act-enlace" target="_blank" rel="noopener">Ver cómo actualizar</a>
+    <button type="button" class="boton suave" id="act-cerrar">Más tarde</button>
+  </div>
+</div>
 <main class="tablero">
   <!-- ============ Columna Ottoman ============ -->
   <section class="col">
@@ -172,6 +180,30 @@
   </div>
 </dialog>
 
+<!-- ============ Bienvenida (primera vez) ============ -->
+<dialog id="dlg-bienvenida" class="bienvenida">
+  <div class="bv-ojos" aria-hidden="true"><i></i><i></i></div>
+  <h2>¡Hola! Soy Ottoman</h2>
+  <p>Soy un robot para charlar de lo que sentís, sin apuro y sin juicio. Antes de empezar necesito dos cosas.</p>
+  <label class="fb-campo" id="bv-campo-nombre">¿Cómo te llamás?
+    <input type="text" id="bv-nombre" maxlength="40" autocomplete="off">
+  </label>
+  <label class="fb-campo" id="bv-campo-clave">La clave que te mandó Franco
+    <input type="text" id="bv-clave" autocomplete="off" spellcheck="false" placeholder="Copiala del mensaje y pegala acá">
+    <small class="apagado">Es una clave de Gemini, la inteligencia artificial de Google con la que charlo. Se guarda solo en esta computadora.</small>
+  </label>
+  <details class="bv-privacidad">
+    <summary>Qué pasa con lo que decís</summary>
+    <p>Tu cara y tu voz se analizan en esta computadora y no se guardan. Lo que escribís o decís se manda a Gemini (Google) para que pueda responderte. Tus comentarios sobre mis respuestas quedan en esta computadora hasta que vos los exportes.</p>
+    <p>No soy un profesional de la salud: no doy diagnósticos ni consejos médicos.</p>
+  </details>
+  <p class="bv-error" id="bv-error" role="alert"></p>
+  <div class="fila fin">
+    <button type="button" class="boton suave" id="bv-sin-clave">Seguir sin clave</button>
+    <button type="button" class="boton primario" id="bv-empezar">Empezar</button>
+  </div>
+</dialog>
+
 <!-- ============ Notas al cerrar la sesión ============ -->
 <dialog id="dlg-notas">
   <div id="form-notas">
@@ -194,5 +226,6 @@
 <script src="/web/ojos.js"></script>
 <script src="/web/app.js"></script>
 <script src="/web/feedback.js"></script>
+<script src="/web/bienvenida.js"></script>
 </body>
 </html>

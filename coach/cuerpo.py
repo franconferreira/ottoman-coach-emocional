@@ -536,6 +536,12 @@ class AnimadorCuerpo:
         try:
             self._crear_render()
             periodo = 1.0 / self.fps
+            # Calidad automática: en una PC sin placa de video el 3D puede comerse el procesador y
+            # trabar todo lo demás (cámara, voz). Si cada cuadro tarda más de lo que da el ritmo actual,
+            # se baja de a pasos a 20, 12 y 8 cuadros por segundo, para dejarle aire al resto.
+            pasos = [30, 20, 12, 8]
+            nivel, medidos, ocupado = 0, 0, 0.0
+            self.calidad = {"fps": pasos[0], "ms_por_cuadro": None}
             while self._activo:
                 t0 = time.time()
                 self.avanzar(t0)
@@ -544,7 +550,17 @@ class AnimadorCuerpo:
                                        [cv2.IMWRITE_JPEG_QUALITY, 80])
                 if ok:
                     self._jpeg = buf.tobytes()
-                time.sleep(max(0.0, periodo - (time.time() - t0)))
+                trabajo = time.time() - t0
+                medidos, ocupado = medidos + 1, ocupado + trabajo
+                if medidos == 45:
+                    promedio = ocupado / medidos
+                    self.calidad["ms_por_cuadro"] = round(promedio * 1000)
+                    if promedio > 0.6 * periodo and nivel < len(pasos) - 1:
+                        nivel += 1
+                        periodo = 1.0 / pasos[nivel]
+                        self.calidad["fps"] = pasos[nivel]
+                    medidos, ocupado = 0, 0.0
+                time.sleep(max(0.0, periodo - trabajo))
         except Exception as e:  # el dashboard sigue funcionando sin 3D
             self.error = f"{type(e).__name__}: {e}"
             self._activo = False
